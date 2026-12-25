@@ -11,11 +11,11 @@
  "modified": "2026-12-25 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "RJC Agros",
- "name": "Weighbridge Ticket Tracking",
+ "name": "Weighbridge Register",
  "owner": "Administrator",
  "prepared_report": 0,
  "ref_doctype": "Gate Entry",
- "report_name": "Weighbridge Ticket Tracking",
+ "report_name": "Weighbridge Register",
  "report_type": "Script Report",
  "roles": [
   {

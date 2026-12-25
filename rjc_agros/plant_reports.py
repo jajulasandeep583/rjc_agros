@@ -121,15 +121,29 @@ def weighbridge_ticket_tracking(f):
 	d1, d2 = _range(f)
 	having = {"No Gate Entry": " and g.name is null", "No Quality Check": " and g.name is not null and g.entry_type = 'Inward' and ifnull(g.quality_check, '') = ''",
 		"Not Billed": " and t.status = 'Completed' and coalesce(nullif(g.purchase_invoice, ''), nullif(g.sales_invoice, '')) is null"}.get(f.get("pending") or "", "")
+	vals = {"d1": d1, "d2": d2}
+	if f.get("direction"):
+		having += " and t.direction = %(direction)s"
+		vals["direction"] = f.direction
+	if f.get("ticket_status"):
+		having += " and t.status = %(ticket_status)s"
+		vals["ticket_status"] = f.ticket_status
+	for key, column in (("vehicle_no", "t.vehicle_no"), ("party", "concat(ifnull(t.supplier_name, ''), ' ', ifnull(g.party_name, ''))"),
+		("material", "concat(ifnull(t.material_name, ''), ' ', ifnull(g.item_name, ''))")):
+		if f.get(key):
+			having += " and %s like %%(%s)s" % (column, key)
+			vals[key] = "%" + f[key].strip() + "%"
 	rows = frappe.db.sql(
 		"""select t.name, t.ticket_date, t.status as ticket_status, t.direction, t.vehicle_no, t.supplier_name, t.material_name,
+			t.first_weight_at, t.second_weight_at, t.shift_name, t.operator,
 			t.gross_weight, t.tare_weight, t.net_weight, round(t.net_weight / 1000, 3) as net_mt, t.needs_review,
 			g.name as gate_entry, g.status as gate_status, g.party_name, g.quality_check, g.quality_result, g.accepted_qty_mt,
 			g.purchase_order, g.purchase_receipt, g.purchase_invoice, g.delivery_note, g.sales_invoice
 		from `tabWeighbridge Ticket` t left join `tabGate Entry` g on g.weighbridge_ticket = t.name
 		where date(t.ticket_date) between %(d1)s and %(d2)s and t.status != 'Cancelled' {0} order by t.ticket_date desc""".format(having),
-		{"d1": d1, "d2": d2}, as_dict=True)
+		vals, as_dict=True)
 	cols = [col("Ticket", "name", "Link", 90, "Weighbridge Ticket"), col("Ticket Date", "ticket_date", "Datetime", 150), col("Ticket Status", "ticket_status", width=105),
+		col("First Weight At", "first_weight_at", "Datetime", 150), col("Second Weight At", "second_weight_at", "Datetime", 150),
 		col("Direction", "direction", width=90), col("Vehicle No", "vehicle_no", width=115), col("Party (weighbridge)", "supplier_name", width=220),
 		col("Material (weighbridge)", "material_name", width=180), col("Gross (kg)", "gross_weight", "Float", 100, precision=0),
 		col("Tare (kg)", "tare_weight", "Float", 95, precision=0), col("Net (kg)", "net_weight", "Float", 95, precision=0),
@@ -138,12 +152,16 @@ def weighbridge_ticket_tracking(f):
 		col("Quality Check", "quality_check", "Link", 125, "Inward Quality Check"), col("Quality Result", "quality_result", width=160),
 		col("Accepted (MT)", "accepted_qty_mt", "Float", 110, precision=3), col("Purchase Order", "purchase_order", "Link", 140, "Purchase Order"),
 		col("Purchase Receipt", "purchase_receipt", "Link", 135, "Purchase Receipt"), col("Purchase Invoice", "purchase_invoice", "Link", 135, "Purchase Invoice"),
-		col("Delivery Note", "delivery_note", "Link", 125, "Delivery Note"), col("Sales Invoice", "sales_invoice", "Link", 125, "Sales Invoice")]
+		col("Delivery Note", "delivery_note", "Link", 125, "Delivery Note"), col("Sales Invoice", "sales_invoice", "Link", 125, "Sales Invoice"),
+		col("Shift", "shift_name", width=90), col("Operator", "operator", width=100)]
+	inward_mt = flt(sum(flt(r.net_mt) for r in rows if r.ticket_status == "Completed" and r.direction == "Inward"), 3)
+	outward_mt = flt(sum(flt(r.net_mt) for r in rows if r.ticket_status == "Completed" and r.direction == "Outward"), 3)
 	no_ge = len([r for r in rows if not r.gate_entry])
 	unbilled = len([r for r in rows if r.ticket_status == "Completed" and not (r.purchase_invoice or r.sales_invoice)])
 	summary = [
 		{"label": _("Tickets"), "value": len(rows), "datatype": "Int"},
-		{"label": _("Net Weighed (MT)"), "value": flt(sum(flt(r.net_mt) for r in rows if r.ticket_status == "Completed"), 3), "datatype": "Float"},
+		{"label": _("Inward (MT)"), "value": inward_mt, "datatype": "Float"},
+		{"label": _("Outward (MT)"), "value": outward_mt, "datatype": "Float"},
 		{"label": _("Without Gate Entry"), "value": no_ge, "datatype": "Int", "indicator": "Orange" if no_ge else "Green"},
 		{"label": _("Completed but Not Billed"), "value": unbilled, "datatype": "Int", "indicator": "Red" if unbilled else "Green"},
 	]
@@ -153,5 +171,5 @@ def weighbridge_ticket_tracking(f):
 REPORTS = {
 	"Gate Entry Register": gate_entry_register,
 	"Inward Quality Register": inward_quality_register,
-	"Weighbridge Ticket Tracking": weighbridge_ticket_tracking,
+	"Weighbridge Register": weighbridge_ticket_tracking,
 }

@@ -144,7 +144,7 @@ MENU = [
 	]),
 	("Reports", [
 		("Report", "Gate Entry Register", "Gate Entry Register", "notebook-tabs"),
-		("Report", "Weighbridge Ticket Tracking", "Weighbridge Ticket Tracking", "list-checks"),
+		("Report", "Weighbridge Register", "Weighbridge Register", "list-checks"),
 		("Report", "Inward Quality Register", "Inward Quality Register", "badge-check"),
 	]),
 	("Setup", [

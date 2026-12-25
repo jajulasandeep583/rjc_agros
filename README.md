@@ -44,7 +44,7 @@ What the app adds:
   gross / tare / net weight, quality check and result.
 - Link fields named `rjc_*` at the end of the site's own `Weighbridge Ticket` doctype (gate entry, quality check, receipt, bill).
   Nothing the weighbridge software sends is changed; the ticket is tied to its gate entry by vehicle number.
-- Reports: Gate Entry Register, Weighbridge Ticket Tracking, Inward Quality Register.
+- Reports: Gate Entry Register, Weighbridge Register, Inward Quality Register.
 - Roles `RJC Security`, `RJC Weighbridge`, `RJC Lab`, a "Gate & Weighbridge" side menu and desk tile.
 
 Quality tests and limits come from the standard **Quality Inspection Template** set on the Item.
