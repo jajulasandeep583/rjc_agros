@@ -11,7 +11,7 @@ add_to_apps_screen = [
 		"name": "rjc_agros",
 		"logo": "/assets/rjc_agros/images/gate-weighbridge.svg",
 		"title": "Weighbridge",
-		"route": "/desk/gate-entry",
+		"route": "/desk/gate-and-weighbridge/gate-entry",
 	}
 ]
 
