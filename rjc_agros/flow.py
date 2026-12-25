@@ -275,10 +275,17 @@ def match_party(doctype, name):
 
 # ---------------------------------------------------------------------------------------------- lab
 @frappe.whitelist()
-def load_template(item_code=None, template=None):
-	"""Test parameters and limits from the item's standard Quality Inspection Template."""
+def load_template(item_code=None, template=None, gate_entry=None):
+	"""Test parameters and limits from the item's standard Quality Inspection Template.
+
+	If the item has none, the template named "Inward - <material category of the gate entry>" is used.
+	"""
 	frappe.has_permission("Inward Quality Check", "read", throw=True)
 	template = template or (frappe.db.get_value("Item", item_code, "quality_inspection_template") if item_code else None)
+	if not template and gate_entry:
+		category = frappe.db.get_value("Gate Entry", gate_entry, "material_category")
+		if category and frappe.db.exists("Quality Inspection Template", "Inward - " + category):
+			template = "Inward - " + category
 	if not template:
 		return {"template": None, "rows": []}
 	rows = frappe.get_all("Item Quality Inspection Parameter", filters={"parent": template, "parenttype": "Quality Inspection Template"},

@@ -137,12 +137,12 @@
 		frm.refresh_field("readings");
 	};
 	const load_tests = (frm, template) => {
-		if (!frm.doc.item_code && !template) return;
-		frappe.call({ method: "rjc_agros.flow.load_template", args: { item_code: frm.doc.item_code, template: template || null } }).then((r) => {
+		if (!frm.doc.item_code && !template && !frm.doc.gate_entry) return;
+		frappe.call({ method: "rjc_agros.flow.load_template", args: { item_code: frm.doc.item_code || null, template: template || null, gate_entry: frm.doc.gate_entry || null } }).then((r) => {
 			const d = r.message || {};
 			if (!d.template) {
 				if (!(frm.doc.readings || []).length)
-					frappe.show_alert({ message: __("This item has no Quality Inspection Template. Add the tests by hand, or set the template on the Item."), indicator: "orange" });
+					frappe.show_alert({ message: __("No test list found for this material. Pick a Template, or add the tests by hand."), indicator: "orange" });
 				return;
 			}
 			frm.doc.template = d.template;
@@ -173,6 +173,7 @@
 				const g = r.message || {};
 				frm.set_value("weighbridge_ticket", g.weighbridge_ticket);
 				if (g.item_code) frm.set_value("item_code", g.item_code).then(() => load_tests(frm));
+				else load_tests(frm);
 			});
 		},
 		item_code(frm) {
