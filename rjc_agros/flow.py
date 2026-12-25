@@ -278,14 +278,15 @@ def match_party(doctype, name):
 def load_template(item_code=None, template=None, gate_entry=None):
 	"""Test parameters and limits from the item's standard Quality Inspection Template.
 
-	If the item has none, the template named "Inward - <material category of the gate entry>" is used.
+	If the item has none, the grain or coal template is picked from the gate entry's material category.
 	"""
 	frappe.has_permission("Inward Quality Check", "read", throw=True)
 	template = template or (frappe.db.get_value("Item", item_code, "quality_inspection_template") if item_code else None)
 	if not template and gate_entry:
 		category = frappe.db.get_value("Gate Entry", gate_entry, "material_category")
-		if category and frappe.db.exists("Quality Inspection Template", "Inward - " + category):
-			template = "Inward - " + category
+		name = {"Broken Rice": "Grain Analysis", "Maize": "Grain Analysis", "Coal": "Coal Analysis"}.get(category)
+		if name and frappe.db.exists("Quality Inspection Template", name):
+			template = name
 	if not template:
 		return {"template": None, "rows": []}
 	rows = frappe.get_all("Item Quality Inspection Parameter", filters={"parent": template, "parenttype": "Quality Inspection Template"},

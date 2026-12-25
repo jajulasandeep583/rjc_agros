@@ -217,32 +217,17 @@ def menu():
 
 
 # ---------------------------------------------------------------------------------------------- inward test lists
-# Test names follow the plant lab registers (grain analysis, coal analysis). Loaded ONCE: after the first run the
-# lab owns them on the site - limits changed, tests added or templates deleted there are never touched again.
-# (name, numeric, min, max, acceptance text). A limit of 0 means "record only, no pass/fail".
-_GRAIN = [
-	("Moisture %", 1, 0, 15, ""), ("Starch %", 1, 55, 100, ""), ("Foreign Matter %", 1, 0, 2, ""), ("Protein %", 1, 0, 0, ""),
-	("Dust %", 1, 0, 0, ""), ("Stone %", 1, 0, 0, ""), ("Chalky %", 1, 0, 0, ""), ("Black Grains %", 1, 0, 0, ""),
-	("Paddy %", 1, 0, 0, ""), ("Under Sized %", 1, 0, 0, ""), ("Discoloured %", 1, 0, 0, ""),
-]
-_COAL = [
-	("Total Moisture (TM) %", 1, 0, 15, ""), ("Inherent Moisture (IM) %", 1, 0, 0, ""), ("Surface Moisture (SM) %", 1, 0, 0, ""),
-	("Volatile Matter (VM) %", 1, 0, 0, ""), ("Ash %", 1, 0, 32, ""), ("Fixed Carbon (FC) %", 1, 0, 0, ""), ("Fines %", 1, 0, 0, ""),
-	("GCV ARB (kcal/kg)", 1, 3400, 9000, ""), ("GCV ADB (kcal/kg)", 1, 0, 0, ""), ("NCV ARB (kcal/kg)", 1, 0, 0, ""),
-	("NCV ADB (kcal/kg)", 1, 0, 0, ""),
-]
-_HUSK = [("Moisture %", 1, 0, 0, ""), ("Dust %", 1, 0, 0, ""), ("Foreign Matter %", 1, 0, 0, "")]
-_CHEM = [
-	("Supplier COA", 0, 0, 0, "As per COA"), ("Batch No and Expiry", 0, 0, 0, "Within shelf life"),
-	("Packing Condition", 0, 0, 0, "Sealed, no damage"),
-]
-# template -> (tests, item codes, item group)
+# Two lists only, same tests as the plant lab sheets: one for grain (broken rice, maize), one for coal.
+# Loaded ONCE: afterwards the lab owns them on the site - changes or deletions there are never touched again.
+# No limits are set here; the lab can put Min / Max on the template if it wants automatic pass / fail.
+_GRAIN = ["Moisture %", "Starch %", "Foreign Matter %", "Protein %", "Dust %", "Stone %", "Chalky %", "Black Grains %",
+	"Paddy %", "Under Sized %", "Discoloured %"]
+_COAL = ["Total Moisture (TM) %", "Inherent Moisture (IM) %", "Surface Moisture (SM) %", "Volatile Matter (VM) %", "Ash %",
+	"Fixed Carbon (FC) %", "Fines %", "GCV ARB (kcal/kg)", "GCV ADB (kcal/kg)", "NCV ARB (kcal/kg)", "NCV ADB (kcal/kg)"]
+# template -> (tests, item codes)
 QC_TEMPLATES = {
-	"Inward - Broken Rice": (_GRAIN, ["RM0001", "GENE0006", "STO-ITEM-2026-00018"], None),
-	"Inward - Maize": (_GRAIN, ["RM0002"], None),
-	"Inward - Coal": (_COAL, ["RM0003"], None),
-	"Inward - Rice Husk": (_HUSK, ["RM0004"], None),
-	"Inward - Chemicals": (_CHEM, [], "Chemicals&Enzymes"),
+	"Grain Analysis": (_GRAIN, ["RM0001", "RM0002", "GENE0006", "STO-ITEM-2026-00018"]),
+	"Coal Analysis": (_COAL, ["RM0003"]),
 }
 QC_SEEDED = "rjc_agros_qc_templates_loaded"
 
@@ -250,18 +235,14 @@ QC_SEEDED = "rjc_agros_qc_templates_loaded"
 def quality_templates():
 	if frappe.db.get_global(QC_SEEDED):
 		return
-	for name, (tests, items, group) in QC_TEMPLATES.items():
+	for name, (tests, items) in QC_TEMPLATES.items():
 		if not frappe.db.exists("Quality Inspection Template", name):
 			for t in tests:
-				if not frappe.db.exists("Quality Inspection Parameter", t[0]):
-					frappe.get_doc({"doctype": "Quality Inspection Parameter", "parameter": t[0]}).insert(ignore_permissions=True)
+				if not frappe.db.exists("Quality Inspection Parameter", t):
+					frappe.get_doc({"doctype": "Quality Inspection Parameter", "parameter": t}).insert(ignore_permissions=True)
 			frappe.get_doc({"doctype": "Quality Inspection Template", "quality_inspection_template_name": name,
-				"item_quality_inspection_parameter": [{"specification": t[0], "numeric": t[1], "min_value": t[2], "max_value": t[3],
-					"value": t[4]} for t in tests]}).insert(ignore_permissions=True)
-		codes = [c for c in items if frappe.db.exists("Item", c)]
-		if group and frappe.db.exists("Item Group", group):
-			codes += frappe.get_all("Item", filters={"item_group": group, "disabled": 0}, pluck="name")
-		for c in codes:
-			if not frappe.db.get_value("Item", c, "quality_inspection_template"):
+				"item_quality_inspection_parameter": [{"specification": t, "numeric": 1} for t in tests]}).insert(ignore_permissions=True)
+		for c in items:
+			if frappe.db.exists("Item", c) and not frappe.db.get_value("Item", c, "quality_inspection_template"):
 				frappe.db.set_value("Item", c, "quality_inspection_template", name, update_modified=False)
 	frappe.db.set_global(QC_SEEDED, "1")
