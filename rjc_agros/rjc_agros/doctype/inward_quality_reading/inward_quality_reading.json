@@ -1,0 +1,94 @@
+{
+ "actions": [],
+ "creation": "2026-12-25 12:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "parameter",
+  "acceptance",
+  "numeric",
+  "min_value",
+  "max_value",
+  "reading",
+  "observation",
+  "status"
+ ],
+ "fields": [
+  {
+   "fieldname": "parameter",
+   "fieldtype": "Link",
+   "label": "Test",
+   "options": "Quality Inspection Parameter",
+   "reqd": 1,
+   "in_list_view": 1,
+   "columns": 3
+  },
+  {
+   "fieldname": "acceptance",
+   "fieldtype": "Data",
+   "label": "Acceptance Criteria",
+   "in_list_view": 1,
+   "columns": 2
+  },
+  {
+   "fieldname": "numeric",
+   "fieldtype": "Check",
+   "label": "Numeric",
+   "default": "1"
+  },
+  {
+   "fieldname": "min_value",
+   "fieldtype": "Float",
+   "label": "Minimum",
+   "depends_on": "numeric",
+   "in_list_view": 1,
+   "columns": 1
+  },
+  {
+   "fieldname": "max_value",
+   "fieldtype": "Float",
+   "label": "Maximum",
+   "depends_on": "numeric",
+   "in_list_view": 1,
+   "columns": 1
+  },
+  {
+   "fieldname": "reading",
+   "fieldtype": "Float",
+   "label": "Reading",
+   "depends_on": "numeric",
+   "in_list_view": 1,
+   "columns": 1
+  },
+  {
+   "fieldname": "observation",
+   "fieldtype": "Data",
+   "label": "Observation",
+   "depends_on": "eval:!doc.numeric"
+  },
+  {
+   "fieldname": "status",
+   "fieldtype": "Select",
+   "label": "Status",
+   "options": "Accepted\nRejected",
+   "default": "Accepted",
+   "in_list_view": 1,
+   "columns": 2,
+   "read_only_depends_on": "numeric"
+  }
+ ],
+ "links": [],
+ "modified": "2026-12-25 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "RJC Agros",
+ "name": "Inward Quality Reading",
+ "owner": "Administrator",
+ "permissions": [],
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "row_format": "Dynamic",
+ "index_web_pages_for_search": 0,
+ "istable": 1,
+ "editable_grid": 1
+}

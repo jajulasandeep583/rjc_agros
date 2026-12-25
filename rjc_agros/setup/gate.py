@@ -1,0 +1,188 @@
+"""Site setup for the gate flow, run after install and after every migrate.
+
+Rule for this file: it only ADDS what is missing and only updates things this app owns (fields named rjc_*).
+It never touches print formats, letter heads, other apps' menus, or anything the users set up on the site.
+A failing step is logged and does not stop the others or the migrate.
+"""
+
+import frappe
+from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
+
+APP = "rjc_agros"
+MODULE = "RJC Agros"
+SIDEBAR = "Gate & Weighbridge"
+TICKET = "Weighbridge Ticket"
+ROLES = ["RJC Security", "RJC Weighbridge", "RJC Lab"]
+
+
+def run_all():
+	failed = []
+	for step in (roles, custom_fields, ticket_fields, purchase_order_link, menu):
+		try:
+			step()
+			frappe.db.commit()
+		except Exception:
+			frappe.db.rollback()
+			failed.append(step.__name__)
+			frappe.log_error(title="RJC Agros gate setup step failed: " + step.__name__)
+			print("  !! RJC Agros gate setup step FAILED:", step.__name__)
+			print("     " + frappe.get_traceback().strip().splitlines()[-1])
+	if not failed:
+		print("  RJC Agros gate setup: ok")
+	return failed
+
+
+def roles():
+	for r in ROLES:
+		if not frappe.db.exists("Role", r):
+			frappe.get_doc({"doctype": "Role", "role_name": r, "desk_access": 1}).insert(ignore_permissions=True)
+
+
+def _gate_section(after, quality):
+	rows = [
+		dict(fieldname="rjc_gate_section", label="Gate Entry and Weighbridge", fieldtype="Section Break", insert_after=after, collapsible=1,
+			collapsible_depends_on="rjc_gate_entry"),
+		dict(fieldname="rjc_gate_entry", label="Gate Entry", fieldtype="Link", options="Gate Entry", insert_after="rjc_gate_section", no_copy=1,
+			in_standard_filter=1, allow_on_submit=0, description="Choose the vehicle's gate entry; its weighbridge ticket and quality check follow"),
+		dict(fieldname="rjc_weighbridge_ticket", label="Weighbridge Ticket", fieldtype="Link", options=TICKET, insert_after="rjc_gate_entry",
+			read_only=1, no_copy=1),
+		dict(fieldname="rjc_vehicle_no", label="Vehicle No (Gate)", fieldtype="Data", insert_after="rjc_weighbridge_ticket", read_only=1, no_copy=1),
+		dict(fieldname="rjc_gate_col_1", fieldtype="Column Break", insert_after="rjc_vehicle_no"),
+		dict(fieldname="rjc_gross_weight", label="Gross Weight (kg)", fieldtype="Float", precision="0", insert_after="rjc_gate_col_1", read_only=1, no_copy=1),
+		dict(fieldname="rjc_tare_weight", label="Tare Weight (kg)", fieldtype="Float", precision="0", insert_after="rjc_gross_weight", read_only=1, no_copy=1),
+		dict(fieldname="rjc_net_weight", label="Net Weight (kg)", fieldtype="Float", precision="0", insert_after="rjc_tare_weight", read_only=1, no_copy=1),
+	]
+	if quality:
+		rows += [
+			dict(fieldname="rjc_gate_col_2", fieldtype="Column Break", insert_after="rjc_net_weight"),
+			dict(fieldname="rjc_quality_check", label="Inward Quality Check", fieldtype="Link", options="Inward Quality Check", insert_after="rjc_gate_col_2",
+				read_only=1, no_copy=1),
+			dict(fieldname="rjc_quality_result", label="Quality Result", fieldtype="Data", insert_after="rjc_quality_check", read_only=1, no_copy=1),
+			dict(fieldname="rjc_deduction_pct", label="Weight Deduction %", fieldtype="Percent", insert_after="rjc_quality_result", read_only=1, no_copy=1),
+		]
+	for r in rows:
+		r["module"] = MODULE
+	return rows
+
+
+def custom_fields():
+	"""Gate entry, weighbridge and quality on Purchase Receipt, Purchase Invoice, Delivery Note and Sales Invoice."""
+	if not frappe.db.exists("DocType", TICKET):
+		# a site without the weighbridge ticket doctype still gets the gate entry link, without the ticket link
+		fields = {dt: [r for r in _gate_section("items", q) if r["fieldname"] != "rjc_weighbridge_ticket"] for dt, q in
+			(("Purchase Receipt", True), ("Purchase Invoice", True), ("Delivery Note", False), ("Sales Invoice", False))}
+		for rows in fields.values():
+			for r in rows:
+				if r["fieldname"] == "rjc_vehicle_no":
+					r["insert_after"] = "rjc_gate_entry"
+	else:
+		fields = {
+			"Purchase Receipt": _gate_section("items", True),
+			"Purchase Invoice": _gate_section("items", True),
+			"Delivery Note": _gate_section("items", False),
+			"Sales Invoice": _gate_section("items", False),
+		}
+	create_custom_fields(fields, ignore_validate=True, update=True)
+
+
+TICKET_FIELDS = [
+	dict(fieldname="rjc_sec_gate", fieldtype="Section Break", label="Gate Entry, Quality and Bill"),
+	dict(fieldname="rjc_gate_entry", fieldtype="Link", label="Gate Entry", options="Gate Entry", read_only=1, no_copy=1, in_standard_filter=1),
+	dict(fieldname="rjc_quality_check", fieldtype="Link", label="Inward Quality Check", options="Inward Quality Check", read_only=1, no_copy=1),
+	dict(fieldname="rjc_quality_result", fieldtype="Data", label="Quality Result", read_only=1, no_copy=1, in_standard_filter=1),
+	dict(fieldname="rjc_col_gate", fieldtype="Column Break"),
+	dict(fieldname="rjc_purchase_receipt", fieldtype="Link", label="Purchase Receipt", options="Purchase Receipt", read_only=1, no_copy=1),
+	dict(fieldname="rjc_purchase_invoice", fieldtype="Link", label="Purchase Invoice", options="Purchase Invoice", read_only=1, no_copy=1),
+	dict(fieldname="rjc_delivery_note", fieldtype="Link", label="Delivery Note", options="Delivery Note", read_only=1, no_copy=1),
+	dict(fieldname="rjc_sales_invoice", fieldtype="Link", label="Sales Invoice", options="Sales Invoice", read_only=1, no_copy=1),
+]
+
+
+def ticket_fields():
+	"""The Weighbridge Ticket is the site's own doctype, filled by the weighbridge software. We add our link fields
+	at the end of it, once. Its existing fields, names and permissions are not changed."""
+	if not frappe.db.exists("DocType", TICKET):
+		return
+	if not frappe.db.get_value("DocType", TICKET, "custom"):
+		rows = [dict(r, insert_after=(TICKET_FIELDS[i - 1]["fieldname"] if i else "remarks"), module=MODULE) for i, r in enumerate(TICKET_FIELDS)]
+		create_custom_fields({TICKET: rows}, ignore_validate=True, update=True)
+		return
+	dt = frappe.get_doc("DocType", TICKET)
+	have = {f.fieldname for f in dt.fields}
+	have_links = {(l.link_doctype, l.link_fieldname) for l in dt.links}
+	changed = False
+	for r in TICKET_FIELDS:
+		if r["fieldname"] not in have:
+			dt.append("fields", r)
+			changed = True
+	for link_doctype, fieldname, group in (("Gate Entry", "weighbridge_ticket", "Gate"), ("Inward Quality Check", "weighbridge_ticket", "Quality")):
+		if (link_doctype, fieldname) not in have_links:
+			dt.append("links", {"link_doctype": link_doctype, "link_fieldname": fieldname, "group": group})
+			changed = True
+	if changed:
+		dt.flags.ignore_permissions = True
+		dt.save()
+
+
+def purchase_order_link():
+	"""Purchase Order shows its gate entries under Connections."""
+	if frappe.db.exists("DocType Link", {"parent": "Purchase Order", "link_doctype": "Gate Entry"}):
+		return
+	idx = frappe.db.count("DocType Link", {"parent": "Purchase Order"}) + 1
+	frappe.get_doc({"doctype": "DocType Link", "parent": "Purchase Order", "parenttype": "Customize Form", "parentfield": "links", "idx": idx,
+		"link_doctype": "Gate Entry", "link_fieldname": "purchase_order", "group": "Gate", "custom": 1}).db_insert()
+	frappe.clear_cache(doctype="Purchase Order")
+
+
+# ------------------------------------------------------------------------------------------------ menu
+MENU = [
+	("Daily", [
+		("DocType", "Gate Entry", "Gate Entry", "door-open"),
+		("DocType", TICKET, "Weighbridge Ticket", "scale"),
+		("DocType", "Inward Quality Check", "Inward Quality Check", "flask-conical"),
+		("DocType", "Visitor Register", "Visitor Register", "id-card"),
+	]),
+	("Reports", [
+		("Report", "Gate Entry Register", "Gate Entry Register", "notebook-tabs"),
+		("Report", "Weighbridge Ticket Tracking", "Weighbridge Ticket Tracking", "list-checks"),
+		("Report", "Inward Quality Register", "Inward Quality Register", "badge-check"),
+	]),
+	("Setup", [
+		("DocType", "Quality Inspection Template", "Quality Test Templates", "clipboard-list"),
+		("DocType", "Quality Inspection Parameter", "Quality Tests", "test-tube"),
+	]),
+]
+
+
+def _row(lt, lto, label, icon, child):
+	return {"type": "Link", "label": label, "link_type": lt, "link_to": lto, "icon": icon, "child": child, "open_in_new_tab": 0}
+
+
+def menu():
+	"""A 'Gate & Weighbridge' side menu and its icon, made once. After that it belongs to the site:
+	whatever the users add, hide or rearrange there is never overwritten by an update."""
+	if not frappe.db.exists("DocType", "Sidebar") or not frappe.db.exists("DocType", "Dock"):
+		return
+	if not frappe.db.exists("Sidebar", SIDEBAR):
+		sb = frappe.new_doc("Sidebar")
+		sb.title = SIDEBAR
+		sb.module = MODULE
+		sb.app = APP
+		sb.header_icon = "scale"
+		sb.standard = 0
+		sb.append("items", _row("DocType", "Gate Entry", "Gate Entry", "door-open", 0))
+		for title, links in MENU:
+			block = [_row(lt, lto, label, icon, 1) for lt, lto, label, icon in links if frappe.db.exists(lt, lto) and (lt, lto) != ("DocType", "Gate Entry")]
+			if block:
+				sb.append("items", {"type": "Section Break", "label": title, "indent": 0, "collapsible": 1, "keep_closed": 0, "icon": "", "child": 0,
+					"open_in_new_tab": 0})
+				for b in block:
+					sb.append("items", b)
+		sb.insert(ignore_permissions=True)
+	if not frappe.db.exists("Dock", {"app": APP}):
+		d = frappe.new_doc("Dock")
+		d.app = APP
+		d.user = ""
+		d.standard = 0
+		d.append("items", {"link_type": "Sidebar", "link_to": SIDEBAR, "title": SIDEBAR, "icon": "scale", "added": 0, "hidden": 0})
+		d.insert(ignore_permissions=True)

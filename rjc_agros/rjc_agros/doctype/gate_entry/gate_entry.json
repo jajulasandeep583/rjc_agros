@@ -1,0 +1,588 @@
+{
+ "actions": [],
+ "creation": "2026-12-25 12:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "naming_series",
+  "entry_type",
+  "material_category",
+  "status",
+  "cb1",
+  "gate_in",
+  "gate_out",
+  "company",
+  "sb_vehicle",
+  "vehicle_no",
+  "vehicle_type",
+  "transporter",
+  "cb2",
+  "driver_name",
+  "driver_mobile",
+  "gate_pass_no",
+  "sb_party",
+  "supplier",
+  "customer",
+  "party_name",
+  "purchase_order",
+  "sales_order",
+  "cb3",
+  "item_code",
+  "item_name",
+  "material_description",
+  "challan_no",
+  "challan_date",
+  "challan_qty",
+  "packages",
+  "sb_control",
+  "weighment_required",
+  "cb5",
+  "qc_required",
+  "sb_track",
+  "weighbridge_ticket",
+  "gross_weight",
+  "tare_weight",
+  "net_weight",
+  "net_weight_mt",
+  "cb4",
+  "quality_check",
+  "quality_result",
+  "deduction_pct",
+  "accepted_qty_mt",
+  "sb_docs",
+  "purchase_receipt",
+  "purchase_invoice",
+  "cb6",
+  "delivery_note",
+  "sales_invoice",
+  "turnaround_minutes",
+  "sb_rem",
+  "remarks"
+ ],
+ "fields": [
+  {
+   "fieldname": "naming_series",
+   "fieldtype": "Select",
+   "label": "Series",
+   "options": "GE-.YY.-.#####",
+   "default": "GE-.YY.-.#####",
+   "hidden": 1
+  },
+  {
+   "fieldname": "entry_type",
+   "fieldtype": "Select",
+   "label": "Movement",
+   "options": "Inward\nOutward",
+   "default": "Inward",
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "material_category",
+   "fieldtype": "Select",
+   "label": "Material Category",
+   "options": "Broken Rice\nMaize\nCoal\nRice Husk\nChemicals\nStore Item\nCivil Material\nProject Material\nEthanol\nENA\nDDGS\nWet Cake\nSyrup\nScrap\nAsh\nOther",
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "status",
+   "fieldtype": "Select",
+   "label": "Status",
+   "options": "At Gate\nWeighing\nWeighed\nGate Out\nCancelled",
+   "default": "At Gate",
+   "read_only": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "cb1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "gate_in",
+   "fieldtype": "Datetime",
+   "label": "Gate In",
+   "default": "now",
+   "reqd": 1
+  },
+  {
+   "fieldname": "gate_out",
+   "fieldtype": "Datetime",
+   "label": "Gate Out",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "company",
+   "fieldtype": "Link",
+   "label": "Company",
+   "options": "Company",
+   "reqd": 1,
+   "remember_last_selected_value": 1
+  },
+  {
+   "fieldname": "sb_vehicle",
+   "fieldtype": "Section Break",
+   "label": "Vehicle"
+  },
+  {
+   "fieldname": "vehicle_no",
+   "fieldtype": "Data",
+   "label": "Vehicle No",
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "vehicle_type",
+   "fieldtype": "Data",
+   "label": "Vehicle Type"
+  },
+  {
+   "fieldname": "transporter",
+   "fieldtype": "Data",
+   "label": "Transporter"
+  },
+  {
+   "fieldname": "cb2",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "driver_name",
+   "fieldtype": "Data",
+   "label": "Driver Name"
+  },
+  {
+   "fieldname": "driver_mobile",
+   "fieldtype": "Data",
+   "label": "Driver Mobile"
+  },
+  {
+   "fieldname": "gate_pass_no",
+   "fieldtype": "Data",
+   "label": "Gate Pass No"
+  },
+  {
+   "fieldname": "sb_party",
+   "fieldtype": "Section Break",
+   "label": "Party and Material"
+  },
+  {
+   "fieldname": "supplier",
+   "fieldtype": "Link",
+   "label": "Supplier",
+   "options": "Supplier",
+   "depends_on": "eval:doc.entry_type=='Inward' || !doc.customer",
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "customer",
+   "fieldtype": "Link",
+   "label": "Customer",
+   "options": "Customer",
+   "depends_on": "eval:doc.entry_type=='Outward'"
+  },
+  {
+   "fieldname": "party_name",
+   "fieldtype": "Data",
+   "label": "Party Name",
+   "in_list_view": 1,
+   "description": "Filled from the Supplier or Customer. Type it only for a party that is not in the system."
+  },
+  {
+   "fieldname": "purchase_order",
+   "fieldtype": "Link",
+   "label": "Purchase Order",
+   "options": "Purchase Order",
+   "depends_on": "eval:doc.entry_type=='Inward'"
+  },
+  {
+   "fieldname": "sales_order",
+   "fieldtype": "Link",
+   "label": "Sales Order",
+   "options": "Sales Order",
+   "depends_on": "eval:doc.entry_type=='Outward'"
+  },
+  {
+   "fieldname": "cb3",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "item_code",
+   "fieldtype": "Link",
+   "label": "Item",
+   "options": "Item"
+  },
+  {
+   "fieldname": "item_name",
+   "fieldtype": "Data",
+   "label": "Item Name",
+   "fetch_from": "item_code.item_name",
+   "read_only": 1
+  },
+  {
+   "fieldname": "material_description",
+   "fieldtype": "Data",
+   "label": "Material Description"
+  },
+  {
+   "fieldname": "challan_no",
+   "fieldtype": "Data",
+   "label": "Party Challan / Bill No"
+  },
+  {
+   "fieldname": "challan_date",
+   "fieldtype": "Date",
+   "label": "Challan / Bill Date"
+  },
+  {
+   "fieldname": "challan_qty",
+   "fieldtype": "Float",
+   "label": "Challan Qty (MT)",
+   "precision": "3",
+   "description": "Only when the challan is by weight"
+  },
+  {
+   "fieldname": "packages",
+   "fieldtype": "Int",
+   "label": "No. of Bags / Packages"
+  },
+  {
+   "fieldname": "sb_control",
+   "fieldtype": "Section Break",
+   "label": "Checks for this Vehicle"
+  },
+  {
+   "fieldname": "weighment_required",
+   "fieldtype": "Check",
+   "label": "Weighment Required",
+   "default": "1",
+   "description": "Untick for a vehicle that is not weighed"
+  },
+  {
+   "fieldname": "cb5",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "qc_required",
+   "fieldtype": "Check",
+   "label": "Quality Check Required",
+   "depends_on": "eval:doc.entry_type=='Inward'",
+   "description": "Ticked by itself for an item marked Inspection Required before Purchase"
+  },
+  {
+   "fieldname": "sb_track",
+   "fieldtype": "Section Break",
+   "label": "Weighbridge and Quality"
+  },
+  {
+   "fieldname": "weighbridge_ticket",
+   "fieldtype": "Link",
+   "label": "Weighbridge Ticket",
+   "options": "Weighbridge Ticket",
+   "no_copy": 1,
+   "description": "Found by itself from the vehicle number when the weighbridge sends the ticket. It can also be chosen here."
+  },
+  {
+   "fieldname": "gross_weight",
+   "fieldtype": "Float",
+   "label": "Gross Weight (kg)",
+   "precision": "0",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "tare_weight",
+   "fieldtype": "Float",
+   "label": "Tare Weight (kg)",
+   "precision": "0",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "net_weight",
+   "fieldtype": "Float",
+   "label": "Net Weight (kg)",
+   "precision": "0",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "net_weight_mt",
+   "fieldtype": "Float",
+   "label": "Net Weight (MT)",
+   "precision": "3",
+   "read_only": 1,
+   "in_list_view": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "cb4",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "quality_check",
+   "fieldtype": "Link",
+   "label": "Inward Quality Check",
+   "options": "Inward Quality Check",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "quality_result",
+   "fieldtype": "Data",
+   "label": "Quality Result",
+   "read_only": 1,
+   "no_copy": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "deduction_pct",
+   "fieldtype": "Percent",
+   "label": "Weight Deduction %",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "accepted_qty_mt",
+   "fieldtype": "Float",
+   "label": "Accepted Qty (MT)",
+   "precision": "3",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "sb_docs",
+   "fieldtype": "Section Break",
+   "label": "Receipt and Bill"
+  },
+  {
+   "fieldname": "purchase_receipt",
+   "fieldtype": "Link",
+   "label": "Purchase Receipt",
+   "options": "Purchase Receipt",
+   "read_only": 1,
+   "no_copy": 1,
+   "depends_on": "eval:doc.entry_type=='Inward'"
+  },
+  {
+   "fieldname": "purchase_invoice",
+   "fieldtype": "Link",
+   "label": "Purchase Invoice",
+   "options": "Purchase Invoice",
+   "read_only": 1,
+   "no_copy": 1,
+   "depends_on": "eval:doc.entry_type=='Inward'"
+  },
+  {
+   "fieldname": "cb6",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "delivery_note",
+   "fieldtype": "Link",
+   "label": "Delivery Note",
+   "options": "Delivery Note",
+   "read_only": 1,
+   "no_copy": 1,
+   "depends_on": "eval:doc.entry_type=='Outward'"
+  },
+  {
+   "fieldname": "sales_invoice",
+   "fieldtype": "Link",
+   "label": "Sales Invoice",
+   "options": "Sales Invoice",
+   "read_only": 1,
+   "no_copy": 1,
+   "depends_on": "eval:doc.entry_type=='Outward'"
+  },
+  {
+   "fieldname": "turnaround_minutes",
+   "fieldtype": "Int",
+   "label": "Time in Plant (minutes)",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "sb_rem",
+   "fieldtype": "Section Break",
+   "label": "Remarks"
+  },
+  {
+   "fieldname": "remarks",
+   "fieldtype": "Small Text",
+   "label": "Remarks"
+  }
+ ],
+ "links": [
+  {
+   "link_doctype": "Inward Quality Check",
+   "link_fieldname": "gate_entry",
+   "group": "Quality"
+  },
+  {
+   "link_doctype": "Purchase Receipt",
+   "link_fieldname": "rjc_gate_entry",
+   "group": "Purchase"
+  },
+  {
+   "link_doctype": "Purchase Invoice",
+   "link_fieldname": "rjc_gate_entry",
+   "group": "Purchase"
+  },
+  {
+   "link_doctype": "Delivery Note",
+   "link_fieldname": "rjc_gate_entry",
+   "group": "Sales"
+  },
+  {
+   "link_doctype": "Sales Invoice",
+   "link_fieldname": "rjc_gate_entry",
+   "group": "Sales"
+  }
+ ],
+ "modified": "2026-12-25 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "RJC Agros",
+ "name": "Gate Entry",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "email": 1,
+   "share": 1
+  },
+  {
+   "role": "RJC Security",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "email": 1,
+   "share": 1
+  },
+  {
+   "role": "RJC Weighbridge",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "email": 1,
+   "share": 1
+  },
+  {
+   "role": "RJC Lab",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1
+  },
+  {
+   "role": "Stock Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "email": 1,
+   "share": 1
+  },
+  {
+   "role": "Stock User",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "email": 1,
+   "share": 1
+  },
+  {
+   "role": "Purchase Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "email": 1,
+   "share": 1
+  },
+  {
+   "role": "Purchase User",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "email": 1,
+   "share": 1
+  },
+  {
+   "role": "Accounts Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "email": 1,
+   "share": 1
+  },
+  {
+   "role": "Accounts User",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "email": 1,
+   "share": 1
+  },
+  {
+   "role": "Quality Manager",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1
+  },
+  {
+   "role": "Sales User",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1
+  }
+ ],
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "row_format": "Dynamic",
+ "index_web_pages_for_search": 0,
+ "autoname": "naming_series:",
+ "naming_rule": "By \"Naming Series\" field",
+ "title_field": "vehicle_no",
+ "search_fields": "vehicle_no,party_name,status",
+ "track_changes": 1,
+ "show_title_field_in_link": 0
+}

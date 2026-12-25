@@ -1,0 +1,245 @@
+// Gate Entry -> Weighbridge Ticket -> Inward Quality Check -> receipt / bill: form behaviour.
+(function () {
+	const esc = (s) => frappe.utils.escape_html(s == null ? "" : String(s));
+	const call = (method, args) => frappe.call({ method: "rjc_agros.flow." + method, args, freeze: true });
+
+	if (!document.getElementById("rjc-trail-css")) {
+		const st = document.createElement("style");
+		st.id = "rjc-trail-css";
+		st.textContent = `
+.rjc-trail{display:flex;flex-wrap:wrap;gap:6px 0;align-items:flex-start;padding:4px 0}
+.rjc-step{flex:1 1 120px;min-width:120px;position:relative;text-align:center;font-size:12px;color:var(--text-muted)}
+.rjc-step:not(:last-child)::after{content:"";position:absolute;top:13px;left:calc(50% + 16px);right:calc(-50% + 16px);height:2px;background:var(--border-color)}
+.rjc-step.done:not(:last-child)::after{background:#16a34a}
+.rjc-dot{width:26px;height:26px;line-height:24px;border-radius:50%;border:2px solid var(--border-color);margin:0 auto 4px;background:var(--fg-color);font-weight:600;position:relative;z-index:1}
+.rjc-step.done .rjc-dot{background:#16a34a;border-color:#16a34a;color:#fff}
+.rjc-step.part .rjc-dot{border-color:#d97706;color:#d97706}
+.rjc-step.bad .rjc-dot{background:#dc2626;border-color:#dc2626;color:#fff}
+.rjc-step-l{font-weight:600;color:var(--text-color)}
+.rjc-step-d{line-height:1.35}`;
+		document.head.appendChild(st);
+	}
+
+	const trail_html = (d) =>
+		`<div class="rjc-trail">${d.steps
+			.map((s, i) => {
+				const cls = s.bad ? "bad" : s.done ? "done" : s.part ? "part" : "";
+				const detail = s.route && s.detail ? `<a href="${esc(s.route)}">${esc(s.detail)}</a>` : esc(s.detail || "");
+				return `<div class="rjc-step ${cls}"><div class="rjc-dot">${s.bad ? "\u2715" : s.done ? "\u2713" : i + 1}</div><div class="rjc-step-l">${esc(
+					__(s.label)
+				)}</div><div class="rjc-step-d">${esc(s.time || "")}${s.time && s.detail ? "<br>" : ""}${detail}</div></div>`;
+			})
+			.join("")}</div>`;
+
+	const show_trail = (frm, gate_entry) =>
+		call("info", { gate_entry }).then((r) => {
+			frm.dashboard.clear_headline && frm.dashboard.clear_headline();
+			frm.dashboard.set_headline(trail_html(r.message));
+			return r.message;
+		});
+
+	const open_new = (r) => {
+		const doc = r.message;
+		frappe.model.sync(doc);
+		frappe.set_route("Form", doc.doctype, doc.name);
+	};
+
+	// ------------------------------------------------------------------------------------------ Gate Entry
+	frappe.ui.form.on("Gate Entry", {
+		setup(frm) {
+			frm.set_query("purchase_order", () => ({ filters: { supplier: frm.doc.supplier || undefined, docstatus: 1, status: ["not in", ["Closed", "Completed"]] } }));
+			frm.set_query("sales_order", () => ({ filters: { customer: frm.doc.customer || undefined, docstatus: 1, status: ["not in", ["Closed", "Completed"]] } }));
+			frm.set_query("weighbridge_ticket", () => ({
+				query: "rjc_agros.flow.ticket_query",
+				filters: { gate_entry: frm.is_new() ? "" : frm.doc.name, vehicle_no: frm.doc.vehicle_no || "" },
+			}));
+		},
+		item_code(frm) {
+			if (!frm.doc.item_code || frm.doc.entry_type !== "Inward") return;
+			frappe.db.get_value("Item", frm.doc.item_code, "inspection_required_before_purchase").then((r) => {
+				if (r.message && cint(r.message.inspection_required_before_purchase)) frm.set_value("qc_required", 1);
+			});
+		},
+		purchase_order(frm) {
+			if (!frm.doc.purchase_order) return;
+			frappe.db.get_doc("Purchase Order", frm.doc.purchase_order).then((po) => {
+				if (!frm.doc.supplier) frm.set_value("supplier", po.supplier);
+				const row = po.items.find((r) => flt(r.qty) > flt(r.received_qty)) || po.items[0];
+				if (row && !frm.doc.item_code && po.items.length === 1) frm.set_value("item_code", row.item_code);
+			});
+		},
+		sales_order(frm) {
+			if (!frm.doc.sales_order) return;
+			frappe.db.get_doc("Sales Order", frm.doc.sales_order).then((so) => {
+				if (!frm.doc.customer) frm.set_value("customer", so.customer);
+				if (so.items.length === 1 && !frm.doc.item_code) frm.set_value("item_code", so.items[0].item_code);
+			});
+		},
+		refresh(frm) {
+			if (frm.is_new()) return;
+			const name = frm.doc.name;
+			show_trail(frm, name).then((d) => {
+				const live = !["Gate Out", "Cancelled"].includes(d.status);
+				if (live && d.weighment_required && !d.ticket) {
+					frm.add_custom_button(__("Find Weighbridge Ticket"), () => call("link_ticket", { gate_entry: name }).then(() => frm.reload_doc()));
+				}
+				if (d.entry_type === "Inward" && !d.quality_check && d.status !== "Cancelled") {
+					const b = frm.add_custom_button(__("Quality Check"), () => frappe.new_doc("Inward Quality Check", { gate_entry: name }));
+					if (d.qc_required) b.addClass("btn-primary");
+				}
+				if (d.can_receive && !d.purchase_receipt && !d.purchase_invoice) {
+					frm.add_custom_button(__("Purchase Receipt"), () => call("make_purchase_receipt", { gate_entry: name }).then(open_new), __("Create"));
+				}
+				if (d.can_receive && !d.purchase_invoice) {
+					frm.add_custom_button(__("Purchase Invoice"), () => call("make_purchase_invoice", { gate_entry: name }).then(open_new), __("Create"));
+				}
+				if (live) {
+					frm.add_custom_button(__("Gate Out"), () => call("gate_out", { gate_entry: name }).then(() => frm.reload_doc()));
+					frm.page.add_menu_item(__("Cancel this Gate Entry"), () =>
+						frappe.confirm(__("Cancel gate entry {0}? Use this only for a wrong entry or a vehicle that was turned back.", [name]), () =>
+							call("cancel_gate_entry", { gate_entry: name }).then(() => frm.reload_doc())
+						)
+					);
+				}
+			});
+		},
+	});
+
+	// ------------------------------------------------------------------------------------------ Weighbridge Ticket (sent by the weighbridge software)
+	frappe.ui.form.on("Weighbridge Ticket", {
+		refresh(frm) {
+			if (frm.is_new()) return;
+			const ge = frm.doc.rjc_gate_entry;
+			if (ge) {
+				show_trail(frm, ge);
+				const open = (label, dt, n) => n && frm.add_custom_button(__(label), () => frappe.set_route("Form", dt, n), __("Open"));
+				open("Gate Entry", "Gate Entry", ge);
+				open("Inward Quality Check", "Inward Quality Check", frm.doc.rjc_quality_check);
+				open("Purchase Receipt", "Purchase Receipt", frm.doc.rjc_purchase_receipt);
+				open("Purchase Invoice", "Purchase Invoice", frm.doc.rjc_purchase_invoice);
+				open("Delivery Note", "Delivery Note", frm.doc.rjc_delivery_note);
+				open("Sales Invoice", "Sales Invoice", frm.doc.rjc_sales_invoice);
+			} else if (frm.doc.status !== "Cancelled" && frappe.model.can_create("Gate Entry")) {
+				frm.add_custom_button(__("Make Gate Entry"), () =>
+					call("gate_entry_from_ticket", { ticket: frm.doc.name }).then((r) => frappe.new_doc("Gate Entry", r.message))
+				);
+			}
+		},
+	});
+
+	// ------------------------------------------------------------------------------------------ Inward Quality Check
+	const set_status = (frm) => {
+		(frm.doc.readings || []).forEach((r) => {
+			if (!cint(r.numeric)) return;
+			const lo = flt(r.min_value), hi = flt(r.max_value), v = flt(r.reading);
+			r.status = (lo && v < lo) || (hi && v > hi) ? "Rejected" : "Accepted";
+		});
+		frm.refresh_field("readings");
+	};
+	const load_tests = (frm, template) => {
+		if (!frm.doc.item_code && !template) return;
+		frappe.call({ method: "rjc_agros.flow.load_template", args: { item_code: frm.doc.item_code, template: template || null } }).then((r) => {
+			const d = r.message || {};
+			if (!d.template) {
+				if (!(frm.doc.readings || []).length)
+					frappe.show_alert({ message: __("This item has no Quality Inspection Template. Add the tests by hand, or set the template on the Item."), indicator: "orange" });
+				return;
+			}
+			frm.doc.template = d.template;
+			frm.refresh_field("template");
+			frm.clear_table("readings");
+			(d.rows || []).forEach((x) => frm.add_child("readings", x));
+			set_status(frm);
+		});
+	};
+	frappe.ui.form.on("Inward Quality Check", {
+		setup(frm) {
+			frm.set_query("gate_entry", () => ({ filters: { entry_type: "Inward", status: ["!=", "Cancelled"], quality_check: ["is", "not set"] } }));
+		},
+		onload(frm) {
+			if (frm.is_new() && frm.doc.gate_entry && !(frm.doc.readings || []).length) {
+				frappe.db.get_value("Gate Entry", frm.doc.gate_entry, ["item_code", "weighbridge_ticket"]).then((r) => {
+					const g = r.message || {};
+					if (g.item_code && !frm.doc.item_code) frm.doc.item_code = g.item_code;
+					frm.doc.weighbridge_ticket = g.weighbridge_ticket;
+					frm.refresh_fields();
+					load_tests(frm);
+				});
+			}
+		},
+		gate_entry(frm) {
+			if (!frm.doc.gate_entry) return;
+			frappe.db.get_value("Gate Entry", frm.doc.gate_entry, ["item_code", "weighbridge_ticket"]).then((r) => {
+				const g = r.message || {};
+				frm.set_value("weighbridge_ticket", g.weighbridge_ticket);
+				if (g.item_code) frm.set_value("item_code", g.item_code).then(() => load_tests(frm));
+			});
+		},
+		item_code(frm) {
+			if (!(frm.doc.readings || []).some((r) => r.parameter)) load_tests(frm);
+		},
+		template(frm) {
+			if (frm.doc.template) load_tests(frm, frm.doc.template);
+		},
+		refresh(frm) {
+			if (frm.is_new() || !frm.doc.gate_entry) return;
+			show_trail(frm, frm.doc.gate_entry);
+			const open = (label, dt, n) => n && frm.add_custom_button(__(label), () => frappe.set_route("Form", dt, n), __("Open"));
+			open("Gate Entry", "Gate Entry", frm.doc.gate_entry);
+			open("Weighbridge Ticket", "Weighbridge Ticket", frm.doc.weighbridge_ticket);
+			frappe.db.get_value("Gate Entry", frm.doc.gate_entry, ["purchase_order", "purchase_receipt", "purchase_invoice"]).then((r) => {
+				const g = r.message || {};
+				open("Purchase Order", "Purchase Order", g.purchase_order);
+				open("Purchase Receipt", "Purchase Receipt", g.purchase_receipt);
+				open("Purchase Invoice", "Purchase Invoice", g.purchase_invoice);
+			});
+		},
+	});
+	frappe.ui.form.on("Inward Quality Reading", { reading: set_status, min_value: set_status, max_value: set_status });
+
+	// ------------------------------------------------------------------------------------------ receipts, bills, delivery notes, invoices
+	const FIELDS = ["rjc_weighbridge_ticket", "rjc_vehicle_no", "rjc_gross_weight", "rjc_tare_weight", "rjc_net_weight", "rjc_quality_check", "rjc_quality_result", "rjc_deduction_pct"];
+	["Purchase Receipt", "Purchase Invoice", "Delivery Note", "Sales Invoice"].forEach((dt) => {
+		const inward = dt.startsWith("Purchase");
+		frappe.ui.form.on(dt, {
+			setup(frm) {
+				if (!frm.fields_dict.rjc_gate_entry) return;
+				frm.set_query("rjc_gate_entry", () => ({
+					query: "rjc_agros.flow.gate_entry_query",
+					filters: { doctype: dt, party: (inward ? frm.doc.supplier : frm.doc.customer) || "" },
+				}));
+			},
+			rjc_gate_entry(frm) {
+				if (!frm.doc.rjc_gate_entry) {
+					FIELDS.forEach((f) => frm.fields_dict[f] && frm.set_value(f, null));
+					return;
+				}
+				call("gate_details", { gate_entry: frm.doc.rjc_gate_entry }).then((r) => {
+					const d = r.message || {};
+					FIELDS.forEach((f) => frm.fields_dict[f] && frm.set_value(f, d[f]));
+					if (dt === "Purchase Invoice") {
+						if (d.challan_no && !frm.doc.bill_no) frm.set_value("bill_no", d.challan_no);
+						if (d.challan_date && !frm.doc.bill_date) frm.set_value("bill_date", d.challan_date);
+					}
+					if (d.rjc_quality_result === "Rejected") frappe.msgprint(__("This load was rejected by the lab."));
+				});
+			},
+			refresh(frm) {
+				if (frm.is_new() || !frm.doc.rjc_gate_entry) return;
+				show_trail(frm, frm.doc.rjc_gate_entry);
+				const open = (label, d, n) => n && frm.add_custom_button(__(label), () => frappe.set_route("Form", d, n), __("Gate"));
+				open("Gate Entry", "Gate Entry", frm.doc.rjc_gate_entry);
+				open("Weighbridge Ticket", "Weighbridge Ticket", frm.doc.rjc_weighbridge_ticket);
+				open("Inward Quality Check", "Inward Quality Check", frm.doc.rjc_quality_check);
+			},
+		});
+	});
+
+	// a purchase order shows the vehicles that came against it
+	frappe.ui.form.on("Purchase Order", {
+		refresh(frm) {
+			if (frm.doc.docstatus !== 1 || !frappe.model.can_read("Gate Entry")) return;
+			frm.add_custom_button(__("Gate Entries"), () => frappe.set_route("List", "Gate Entry", { purchase_order: frm.doc.name }), __("View"));
+		},
+	});
+})();

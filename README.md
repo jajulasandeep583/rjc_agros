@@ -31,3 +31,23 @@ To restore the RJC site backup, install erpnext, hrms, india_compliance and rjc_
 ### License
 
 mit
+
+## Gate Entry, Weighbridge and Inward Quality (added December 2026)
+
+Flow: **Gate Entry** (security) -> **Weighbridge Ticket** (sent by the weighbridge software) -> **Inward Quality Check** (lab)
+-> Purchase Receipt / Purchase Invoice (or Delivery Note / Sales Invoice for outward) -> Gate Out.
+
+What the app adds:
+
+- DocTypes `Gate Entry`, `Inward Quality Check` (+ child `Inward Quality Reading`).
+- Link fields named `rjc_*` on Purchase Receipt, Purchase Invoice, Delivery Note and Sales Invoice: gate entry, weighbridge ticket,
+  gross / tare / net weight, quality check and result.
+- Link fields named `rjc_*` at the end of the site's own `Weighbridge Ticket` doctype (gate entry, quality check, receipt, bill).
+  Nothing the weighbridge software sends is changed; the ticket is tied to its gate entry by vehicle number.
+- Reports: Gate Entry Register, Weighbridge Ticket Tracking, Inward Quality Register.
+- Roles `RJC Security`, `RJC Weighbridge`, `RJC Lab`, a "Gate & Weighbridge" side menu and desk tile.
+
+Quality tests and limits come from the standard **Quality Inspection Template** set on the Item.
+
+What the app never touches on update: print formats, letter heads, other apps' menus, and the "Gate & Weighbridge" menu once it exists
+(it is created once and then belongs to the site). Setup code is in `rjc_agros/setup/gate.py` and only adds what is missing.
