@@ -243,3 +243,29 @@
 		},
 	});
 })();
+
+// Quality Check tile on the desk home screen, next to the Weighbridge tile (the framework shows one tile per app).
+(function () {
+	const TILE = { label: "Quality Check", logo_url: "/assets/rjc_agros/images/quality-check.svg?v=1" };
+	const ROUTE = "/desk/quality-check/inward-quality-check";
+	function add_tile(desktop) {
+		const $grid = desktop.wrapper && desktop.wrapper.find(".icons-container > .icons").first();
+		if (!$grid || !$grid.length || $grid.attr("data-rjc-tiles")) return;
+		if (!frappe.model.can_read("Inward Quality Check")) return;
+		$grid.attr("data-rjc-tiles", 1);
+		const $before = $grid.children();
+		desktop.add_icon($grid, TILE, ROUTE);
+		const $ours = $grid.children().not($before);
+		const $wb = $before.filter(function () {
+			return $(this).find("img[src*='gate-weighbridge']").length > 0;
+		});
+		if ($wb.length) $wb.last().after($ours);
+	}
+	$(document).on("desktop_screen", function (e, data) {
+		try {
+			if (data && data.desktop) add_tile(data.desktop);
+		} catch (err) {
+			console.warn("RJC quality tile", err);
+		}
+	});
+})();

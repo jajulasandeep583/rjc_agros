@@ -15,7 +15,7 @@ add_to_apps_screen = [
 	}
 ]
 
-app_include_js = ["/assets/rjc_agros/js/rjc_gate.js?v=1"]
+app_include_js = ["/assets/rjc_agros/js/rjc_gate.js?v=2"]
 
 after_install = "rjc_agros.setup.install.after_install"
 after_migrate = "rjc_agros.setup.install.after_migrate"

@@ -147,10 +147,24 @@ MENU = [
 		("Report", "Weighbridge Register", "Weighbridge Register", "list-checks"),
 		("Report", "Inward Quality Register", "Inward Quality Register", "badge-check"),
 	]),
+]
+
+QC_SIDEBAR = "Quality Check"
+QC_MENU = [
+	("Reports", [
+		("Report", "Inward Quality Register", "Inward Quality Register", "badge-check"),
+		("Report", "Gate Entry Register", "Gate Entry Register", "notebook-tabs"),
+	]),
 	("Setup", [
 		("DocType", "Quality Inspection Template", "Quality Test Templates", "clipboard-list"),
 		("DocType", "Quality Inspection Parameter", "Quality Tests", "test-tube"),
 	]),
+]
+
+# (side menu, icon, first link, sections)
+SIDEBARS = [
+	(SIDEBAR, "scale", ("DocType", "Gate Entry", "Gate Entry", "door-open"), MENU),
+	(QC_SIDEBAR, "flask-conical", ("DocType", "Inward Quality Check", "Inward Quality Check", "flask-conical"), QC_MENU),
 ]
 
 
@@ -163,26 +177,40 @@ def menu():
 	whatever the users add, hide or rearrange there is never overwritten by an update."""
 	if not frappe.db.exists("DocType", "Sidebar") or not frappe.db.exists("DocType", "Dock"):
 		return
-	if not frappe.db.exists("Sidebar", SIDEBAR):
+	made = []
+	for title, icon, home, sections in SIDEBARS:
+		if frappe.db.exists("Sidebar", title):
+			continue
 		sb = frappe.new_doc("Sidebar")
-		sb.title = SIDEBAR
+		sb.title = title
 		sb.module = MODULE
 		sb.app = APP
-		sb.header_icon = "scale"
+		sb.header_icon = icon
 		sb.standard = 0
-		sb.append("items", _row("DocType", "Gate Entry", "Gate Entry", "door-open", 0))
-		for title, links in MENU:
-			block = [_row(lt, lto, label, icon, 1) for lt, lto, label, icon in links if frappe.db.exists(lt, lto) and (lt, lto) != ("DocType", "Gate Entry")]
+		sb.append("items", _row(home[0], home[1], home[2], home[3], 0))
+		for section, links in sections:
+			block = [_row(lt, lto, label, ic, 1) for lt, lto, label, ic in links if frappe.db.exists(lt, lto) and (lt, lto) != home[:2]]
 			if block:
-				sb.append("items", {"type": "Section Break", "label": title, "indent": 0, "collapsible": 1, "keep_closed": 0, "icon": "", "child": 0,
+				sb.append("items", {"type": "Section Break", "label": section, "indent": 0, "collapsible": 1, "keep_closed": 0, "icon": "", "child": 0,
 					"open_in_new_tab": 0})
 				for b in block:
 					sb.append("items", b)
 		sb.insert(ignore_permissions=True)
-	if not frappe.db.exists("Dock", {"app": APP}):
+		made.append((title, icon))
+	dock = frappe.db.get_value("Dock", {"app": APP, "user": ["in", ["", None]]})
+	if not dock:
 		d = frappe.new_doc("Dock")
 		d.app = APP
 		d.user = ""
 		d.standard = 0
-		d.append("items", {"link_type": "Sidebar", "link_to": SIDEBAR, "title": SIDEBAR, "icon": "scale", "added": 0, "hidden": 0})
+		for title, icon, _home, _sections in SIDEBARS:
+			d.append("items", {"link_type": "Sidebar", "link_to": title, "title": title, "icon": icon, "added": 0, "hidden": 0})
 		d.insert(ignore_permissions=True)
+	elif made:
+		# a side menu made just now gets its icon; icons the users removed or hid earlier are left as they are
+		d = frappe.get_doc("Dock", dock)
+		have = {i.link_to for i in d.items}
+		for title, icon in made:
+			if title not in have:
+				d.append("items", {"link_type": "Sidebar", "link_to": title, "title": title, "icon": icon, "added": 0, "hidden": 0})
+		d.save(ignore_permissions=True)
