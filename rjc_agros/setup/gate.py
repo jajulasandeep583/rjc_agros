@@ -17,7 +17,7 @@ ROLES = ["RJC Security", "RJC Weighbridge", "RJC Lab"]
 
 def run_all():
 	failed = []
-	for step in (roles, custom_fields, ticket_fields, purchase_order_link, menu, quality_templates):
+	for step in (roles, custom_fields, ticket_fields, purchase_order_link, document_links, ticket_readers, menu, quality_templates):
 		try:
 			step()
 			frappe.db.commit()
@@ -40,13 +40,14 @@ def roles():
 
 def _gate_section(after, quality):
 	rows = [
-		dict(fieldname="rjc_gate_section", label="Gate Entry and Weighbridge", fieldtype="Section Break", insert_after=after, collapsible=1,
-			collapsible_depends_on="rjc_gate_entry"),
-		dict(fieldname="rjc_gate_entry", label="Gate Entry", fieldtype="Link", options="Gate Entry", insert_after="rjc_gate_section", no_copy=1,
-			in_standard_filter=1, allow_on_submit=0, description="Choose the vehicle's gate entry; its weighbridge ticket and quality check follow"),
-		dict(fieldname="rjc_weighbridge_ticket", label="Weighbridge Ticket", fieldtype="Link", options=TICKET, insert_after="rjc_gate_entry",
-			read_only=1, no_copy=1),
-		dict(fieldname="rjc_vehicle_no", label="Vehicle No (Gate)", fieldtype="Data", insert_after="rjc_weighbridge_ticket", read_only=1, no_copy=1),
+		dict(fieldname="rjc_gate_section", label="Weighbridge and Gate Entry", fieldtype="Section Break", insert_after=after, collapsible=1,
+			collapsible_depends_on="eval:doc.rjc_weighbridge_ticket || doc.rjc_gate_entry"),
+		dict(fieldname="rjc_weighbridge_ticket", label="Weighbridge Ticket", fieldtype="Link", options=TICKET, insert_after="rjc_gate_section",
+			read_only=0, no_copy=1, in_standard_filter=1, allow_on_submit=0,
+			description="Enter the weighbridge ticket number; the vehicle and its weights follow"),
+		dict(fieldname="rjc_gate_entry", label="Gate Entry", fieldtype="Link", options="Gate Entry", insert_after="rjc_weighbridge_ticket", no_copy=1,
+			in_standard_filter=1, allow_on_submit=0, description="Follows from the ticket, or choose the vehicle's gate entry"),
+		dict(fieldname="rjc_vehicle_no", label="Vehicle No (Weighbridge)", fieldtype="Data", insert_after="rjc_gate_entry", read_only=1, no_copy=1),
 		dict(fieldname="rjc_gate_col_1", fieldtype="Column Break", insert_after="rjc_vehicle_no"),
 		dict(fieldname="rjc_gross_weight", label="Gross Weight (kg)", fieldtype="Float", precision="0", insert_after="rjc_gate_col_1", read_only=1, no_copy=1),
 		dict(fieldname="rjc_tare_weight", label="Tare Weight (kg)", fieldtype="Float", precision="0", insert_after="rjc_gross_weight", read_only=1, no_copy=1),
@@ -73,8 +74,8 @@ def custom_fields():
 			(("Purchase Receipt", True), ("Purchase Invoice", True), ("Delivery Note", False), ("Sales Invoice", False))}
 		for rows in fields.values():
 			for r in rows:
-				if r["fieldname"] == "rjc_vehicle_no":
-					r["insert_after"] = "rjc_gate_entry"
+				if r["fieldname"] == "rjc_gate_entry":
+					r["insert_after"] = "rjc_gate_section"
 	else:
 		fields = {
 			"Purchase Receipt": _gate_section("items", True),
@@ -115,7 +116,9 @@ def ticket_fields():
 		if r["fieldname"] not in have:
 			dt.append("fields", r)
 			changed = True
-	for link_doctype, fieldname, group in (("Gate Entry", "weighbridge_ticket", "Gate"), ("Inward Quality Check", "weighbridge_ticket", "Quality")):
+	for link_doctype, fieldname, group in (("Gate Entry", "weighbridge_ticket", "Gate"), ("Inward Quality Check", "weighbridge_ticket", "Quality"),
+			("Purchase Receipt", "rjc_weighbridge_ticket", "Receipt and Bill"), ("Purchase Invoice", "rjc_weighbridge_ticket", "Receipt and Bill"),
+			("Delivery Note", "rjc_weighbridge_ticket", "Dispatch and Invoice"), ("Sales Invoice", "rjc_weighbridge_ticket", "Dispatch and Invoice")):
 		if (link_doctype, fieldname) not in have_links:
 			dt.append("links", {"link_doctype": link_doctype, "link_fieldname": fieldname, "group": group})
 			changed = True
@@ -132,6 +135,48 @@ def purchase_order_link():
 	frappe.get_doc({"doctype": "DocType Link", "parent": "Purchase Order", "parenttype": "Customize Form", "parentfield": "links", "idx": idx,
 		"link_doctype": "Gate Entry", "link_fieldname": "purchase_order", "group": "Gate", "custom": 1}).db_insert()
 	frappe.clear_cache(doctype="Purchase Order")
+
+
+def _custom_link(parent, link_doctype, fieldname, group):
+	if not frappe.db.exists("DocType", link_doctype) or frappe.db.exists("DocType Link", {"parent": parent, "link_doctype": link_doctype}):
+		return
+	idx = frappe.db.count("DocType Link", {"parent": parent}) + 1
+	frappe.get_doc({"doctype": "DocType Link", "parent": parent, "parenttype": "Customize Form", "parentfield": "links", "idx": idx,
+		"link_doctype": link_doctype, "link_fieldname": fieldname, "group": group, "custom": 1}).db_insert()
+	frappe.clear_cache(doctype=parent)
+
+
+def document_links():
+	"""Receipt, bill, delivery note and invoice show their weighbridge ticket and gate entry under Connections."""
+	for parent, field in (("Purchase Receipt", "purchase_receipt"), ("Purchase Invoice", "purchase_invoice"),
+			("Delivery Note", "delivery_note"), ("Sales Invoice", "sales_invoice")):
+		_custom_link(parent, TICKET, "rjc_" + field, "Weighbridge")
+		_custom_link(parent, "Gate Entry", field, "Weighbridge")
+
+
+TICKET_READERS = ["Purchase User", "Purchase Manager", "Accounts User", "Accounts Manager", "Sales User", "Sales Manager"]
+
+
+def ticket_readers():
+	"""The people who make receipts and bills must be able to read a weighbridge ticket to enter its number.
+	Read only, added once for roles that have no rule on the ticket yet; existing rules are not changed."""
+	if not frappe.db.exists("DocType", TICKET) or frappe.db.get_global("rjc_agros_ticket_readers_added"):
+		return
+	table = "Custom DocPerm" if frappe.db.exists("Custom DocPerm", {"parent": TICKET}) else "DocPerm"
+	have = set(frappe.get_all(table, filters={"parent": TICKET}, pluck="role"))
+	rows = [r for r in TICKET_READERS if r not in have and frappe.db.exists("Role", r)]
+	perm = {"permlevel": 0, "read": 1, "select": 1, "report": 1, "print": 1, "export": 0, "write": 0, "create": 0, "delete": 0}
+	if table == "Custom DocPerm":
+		for r in rows:
+			frappe.get_doc(dict(perm, doctype="Custom DocPerm", parent=TICKET, role=r)).insert(ignore_permissions=True)
+	elif rows and frappe.db.get_value("DocType", TICKET, "custom"):
+		dt = frappe.get_doc("DocType", TICKET)
+		for r in rows:
+			dt.append("permissions", dict(perm, role=r))
+		dt.flags.ignore_permissions = True
+		dt.save()
+	frappe.clear_cache(doctype=TICKET)
+	frappe.db.set_global("rjc_agros_ticket_readers_added", "1")
 
 
 # ------------------------------------------------------------------------------------------------ menu

@@ -110,6 +110,13 @@
 		refresh(frm) {
 			if (frm.is_new()) return;
 			const ge = frm.doc.rjc_gate_entry;
+			if (!ge) {
+				const open = (label, dt, n) => n && frm.add_custom_button(__(label), () => frappe.set_route("Form", dt, n), __("Open"));
+				open("Purchase Receipt", "Purchase Receipt", frm.doc.rjc_purchase_receipt);
+				open("Purchase Invoice", "Purchase Invoice", frm.doc.rjc_purchase_invoice);
+				open("Delivery Note", "Delivery Note", frm.doc.rjc_delivery_note);
+				open("Sales Invoice", "Sales Invoice", frm.doc.rjc_sales_invoice);
+			}
 			if (!ge && frm.doc.rjc_quality_check) {
 				frm.add_custom_button(__("Inward Quality Check"), () => frappe.set_route("Form", "Inward Quality Check", frm.doc.rjc_quality_check), __("Open"));
 			} else if (!ge && frm.doc.status !== "Cancelled" && frm.doc.direction !== "Outward" && frappe.model.can_create("Inward Quality Check")) {
@@ -255,8 +262,25 @@
 
 	// ------------------------------------------------------------------------------------------ receipts, bills, delivery notes, invoices
 	const FIELDS = ["rjc_weighbridge_ticket", "rjc_vehicle_no", "rjc_gross_weight", "rjc_tare_weight", "rjc_net_weight", "rjc_quality_check", "rjc_quality_result", "rjc_deduction_pct"];
+	const NUMBERS = ["rjc_gross_weight", "rjc_tare_weight", "rjc_net_weight", "rjc_deduction_pct"];
+	// put the values on the form without the gate entry and ticket fields answering each other
+	const fill = (frm, d, fields) => {
+		const vals = {};
+		fields.forEach((f) => {
+			if (frm.fields_dict[f]) vals[f] = d[f] == null ? (NUMBERS.includes(f) ? 0 : null) : d[f];
+		});
+		frm.__rjc_fill = (frm.__rjc_fill || 0) + 1;
+		return Promise.resolve(frm.set_value(vals)).finally(() => frm.__rjc_fill--);
+	};
 	["Purchase Receipt", "Purchase Invoice", "Delivery Note", "Sales Invoice"].forEach((dt) => {
 		const inward = dt.startsWith("Purchase");
+		const after_fill = (frm, d) => {
+			if (dt === "Purchase Invoice") {
+				if (d.challan_no && !frm.doc.bill_no) frm.set_value("bill_no", d.challan_no);
+				if (d.challan_date && !frm.doc.bill_date) frm.set_value("bill_date", d.challan_date);
+			}
+			if (d.rjc_quality_result === "Rejected") frappe.msgprint(__("This load was rejected by the lab."));
+		};
 		frappe.ui.form.on(dt, {
 			setup(frm) {
 				if (!frm.fields_dict.rjc_gate_entry) return;
@@ -264,28 +288,41 @@
 					query: "rjc_agros.flow.gate_entry_query",
 					filters: { doctype: dt, party: (inward ? frm.doc.supplier : frm.doc.customer) || "" },
 				}));
+				if (frm.fields_dict.rjc_weighbridge_ticket)
+					frm.set_query("rjc_weighbridge_ticket", () => ({
+						query: "rjc_agros.flow.document_ticket_query",
+						filters: { doctype: dt, name: frm.is_new() ? "" : frm.doc.name },
+					}));
 			},
+			// the gate entry is chosen: its ticket, weights and quality result follow
 			rjc_gate_entry(frm) {
-				if (!frm.doc.rjc_gate_entry) {
-					FIELDS.forEach((f) => frm.fields_dict[f] && frm.set_value(f, null));
-					return;
-				}
+				if (frm.__rjc_fill) return;
+				if (!frm.doc.rjc_gate_entry) return fill(frm, {}, FIELDS);
 				call("gate_details", { gate_entry: frm.doc.rjc_gate_entry }).then((r) => {
 					const d = r.message || {};
-					FIELDS.forEach((f) => frm.fields_dict[f] && frm.set_value(f, d[f]));
-					if (dt === "Purchase Invoice") {
-						if (d.challan_no && !frm.doc.bill_no) frm.set_value("bill_no", d.challan_no);
-						if (d.challan_date && !frm.doc.bill_date) frm.set_value("bill_date", d.challan_date);
-					}
-					if (d.rjc_quality_result === "Rejected") frappe.msgprint(__("This load was rejected by the lab."));
+					fill(frm, d, FIELDS).then(() => after_fill(frm, d));
+				});
+			},
+			// the weighbridge ticket number is entered: vehicle and weights follow, and the gate entry if the ticket has one
+			rjc_weighbridge_ticket(frm) {
+				if (frm.__rjc_fill) return;
+				const ticket = frm.doc.rjc_weighbridge_ticket;
+				const rest = ["rjc_gate_entry"].concat(FIELDS.slice(1));
+				if (!ticket) return fill(frm, {}, rest);
+				call("ticket_details", { ticket, doctype: dt }).then((r) => {
+					if (frm.doc.rjc_weighbridge_ticket !== ticket) return; // another ticket was entered meanwhile
+					const d = r.message || {};
+					fill(frm, d, rest).then(() => after_fill(frm, d));
+					if (!d.rjc_gate_entry && d.status && d.status !== "Completed")
+						frappe.show_alert({ message: __("Weighbridge Ticket {0} is not complete yet (second weight pending).", [ticket]), indicator: "orange" });
 				});
 			},
 			refresh(frm) {
-				if (frm.is_new() || !frm.doc.rjc_gate_entry) return;
-				show_trail(frm, frm.doc.rjc_gate_entry);
-				const open = (label, d, n) => n && frm.add_custom_button(__(label), () => frappe.set_route("Form", d, n), __("Gate"));
-				open("Gate Entry", "Gate Entry", frm.doc.rjc_gate_entry);
+				if (frm.is_new() || !(frm.doc.rjc_gate_entry || frm.doc.rjc_weighbridge_ticket)) return;
+				if (frm.doc.rjc_gate_entry) show_trail(frm, frm.doc.rjc_gate_entry);
+				const open = (label, d, n) => n && frm.add_custom_button(__(label), () => frappe.set_route("Form", d, n), __("Weighbridge"));
 				open("Weighbridge Ticket", "Weighbridge Ticket", frm.doc.rjc_weighbridge_ticket);
+				open("Gate Entry", "Gate Entry", frm.doc.rjc_gate_entry);
 				open("Inward Quality Check", "Inward Quality Check", frm.doc.rjc_quality_check);
 			},
 		});

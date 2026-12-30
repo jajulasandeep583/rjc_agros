@@ -15,7 +15,7 @@ add_to_apps_screen = [
 	}
 ]
 
-app_include_js = ["/assets/rjc_agros/js/rjc_gate.js?v=6"]
+app_include_js = ["/assets/rjc_agros/js/rjc_gate.js?v=7"]
 
 after_install = "rjc_agros.setup.install.after_install"
 after_migrate = "rjc_agros.setup.install.after_migrate"
@@ -25,6 +25,8 @@ _gate = {
 	"validate": "rjc_agros.flow.on_document_validate",
 	"on_submit": "rjc_agros.flow.on_document_submit",
 	"on_cancel": "rjc_agros.flow.on_document_cancel",
+	"on_update": "rjc_agros.flow.on_document_update",
+	"after_delete": "rjc_agros.flow.on_document_delete",
 }
 doc_events = {
 	"Purchase Receipt": dict(_gate),

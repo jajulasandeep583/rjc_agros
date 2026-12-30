@@ -24,6 +24,7 @@ LINK_FIELD = {
 	"Delivery Note": "delivery_note",
 	"Sales Invoice": "sales_invoice",
 }
+TICKET_DOC_FIELD = {"rjc_" + f: dt for dt, f in LINK_FIELD.items()}  # field on the ticket -> receipt / bill it shows
 MATCH_HOURS = 12  # a ticket belongs to a gate entry of the same vehicle made at most this long before or after
 
 
@@ -135,6 +136,15 @@ def refresh_gate_entry(name):
 		if loose:
 			frappe.db.set_value("Inward Quality Check", loose, "gate_entry", name, update_modified=False)
 			q = frappe.db.get_value("Inward Quality Check", loose, ["name", "result", "deduction_pct"], as_dict=True)
+	if t:
+		# a receipt or bill made straight from the ticket, before this gate entry existed, now belongs to it
+		for dt, field in LINK_FIELD.items():
+			if frappe.db.get_value("Gate Entry", name, field) or not frappe.get_meta(dt).has_field("rjc_weighbridge_ticket"):
+				continue
+			direct = frappe.db.get_value(dt, {"rjc_weighbridge_ticket": t.name, "docstatus": 1, "rjc_gate_entry": ["is", "not set"]})
+			if direct:
+				frappe.db.set_value("Gate Entry", name, field, direct, update_modified=False)
+				frappe.db.set_value(dt, direct, "rjc_gate_entry", name, update_modified=False)
 	weighed = bool(t and t.status == "Completed" and flt(t.net_weight) > 0)
 	net_mt = flt(flt(t.net_weight) / 1000, 3) if weighed else 0
 	vals = {
@@ -172,6 +182,9 @@ def stamp_ticket(ticket, gate_entry):
 	for field, src in own.items():
 		if meta.has_field(field):
 			vals[field] = ge.get(src) if ge else None
+			if not vals[field] and field in TICKET_DOC_FIELD:
+				# a receipt or bill on which the ticket number was entered directly
+				vals[field] = ticket_doc(ticket, TICKET_DOC_FIELD[field])
 	if ge:
 		cur = frappe.db.get_value(TICKET, ticket, ["item_code", "party"], as_dict=True)
 		if meta.has_field("item_code") and ge.item_code and not cur.item_code:
@@ -181,6 +194,20 @@ def stamp_ticket(ticket, gate_entry):
 			vals["party"] = ge.supplier or ge.customer
 	if vals:
 		frappe.db.set_value(TICKET, ticket, vals, update_modified=False)
+
+
+def ticket_doc(ticket, doctype):
+	"""The receipt, bill, delivery note or invoice that carries this ticket number: the submitted one, else the latest draft."""
+	if not frappe.get_meta(doctype).has_field("rjc_weighbridge_ticket"):
+		return None
+	rows = frappe.db.sql("select name from `tab{0}` where rjc_weighbridge_ticket = %s and docstatus < 2 order by docstatus desc, creation desc limit 1".format(doctype), ticket)
+	return rows[0][0] if rows else None
+
+
+def restamp_ticket(ticket):
+	"""Write again on the ticket which gate entry, quality check, receipt and bill it belongs to."""
+	if ticket and has_tickets():
+		stamp_ticket(ticket, frappe.db.get_value("Gate Entry", {"weighbridge_ticket": ticket, "status": ["!=", "Cancelled"]}))
 
 
 def ticket_changed(doc, method=None):
@@ -537,28 +564,76 @@ def _clear_gate_fields(doc):
 			doc.set(f, 0)
 
 
+def _ticket_fields(doc, t):
+	"""Vehicle, weights and quality result straight from a weighbridge ticket that has no gate entry."""
+	doc.rjc_vehicle_no = clean_vehicle_no(t.vehicle_no)
+	doc.rjc_gross_weight = flt(t.gross_weight)
+	doc.rjc_tare_weight = flt(t.tare_weight)
+	doc.rjc_net_weight = flt(t.net_weight) if t.status == "Completed" else 0
+	if doc.doctype in INWARD_DOCS:
+		q = frappe.db.get_value("Inward Quality Check", {"weighbridge_ticket": t.name}, ["name", "result", "deduction_pct"], as_dict=True)
+		doc.rjc_quality_check = q.name if q else None
+		doc.rjc_quality_result = q.result if q else None
+		doc.rjc_deduction_pct = flt(q.deduction_pct) if q else 0
+
+
+def _ticket_free(doc):
+	"""One weighbridge ticket goes on one receipt, one bill, one delivery note and one invoice."""
+	ticket = doc.get("rjc_weighbridge_ticket")
+	if not ticket:
+		return
+	other = frappe.db.get_value(doc.doctype, {"rjc_weighbridge_ticket": ticket, "docstatus": 1, "name": ["!=", doc.name or ""]})
+	if other:
+		frappe.throw(_("Weighbridge Ticket {0} is already on {1} {2}").format(ticket, _(doc.doctype), other))
+
+
 def on_document_validate(doc, method=None):
-	"""A receipt, bill, delivery note or invoice that names a gate entry carries that vehicle's weights and quality result."""
+	"""A receipt, bill, delivery note or invoice carries the vehicle's weighbridge ticket, weights and quality result.
+	The user enters the weighbridge ticket number, or chooses the gate entry; each one brings the other."""
 	if not doc.meta.has_field("rjc_gate_entry"):
 		return
 	if doc.get("is_return"):
 		doc.rjc_gate_entry = None
 		_clear_gate_fields(doc)
 		return
-	if not doc.rjc_gate_entry and doc.doctype == "Purchase Invoice":
+	use_ticket = doc.meta.has_field("rjc_weighbridge_ticket") and has_tickets()
+	if not doc.rjc_gate_entry and not (use_ticket and doc.rjc_weighbridge_ticket):
 		# a bill made from a receipt belongs to the receipt's vehicle
-		receipts = {r.purchase_receipt for r in doc.items if r.get("purchase_receipt")}
-		if len(receipts) == 1:
-			doc.rjc_gate_entry = frappe.db.get_value("Purchase Receipt", receipts.pop(), "rjc_gate_entry")
-	if not doc.rjc_gate_entry and doc.doctype == "Sales Invoice":
-		notes = {r.delivery_note for r in doc.items if r.get("delivery_note")}
-		if len(notes) == 1:
-			doc.rjc_gate_entry = frappe.db.get_value("Delivery Note", notes.pop(), "rjc_gate_entry")
+		src = ("Purchase Receipt", "purchase_receipt") if doc.doctype == "Purchase Invoice" else (
+			("Delivery Note", "delivery_note") if doc.doctype == "Sales Invoice" else None)
+		names = {r.get(src[1]) for r in doc.items if r.get(src[1])} if src else set()
+		if len(names) == 1:
+			got = frappe.db.get_value(src[0], names.pop(), ["rjc_gate_entry", "rjc_weighbridge_ticket"] if use_ticket else ["rjc_gate_entry"], as_dict=True)
+			doc.rjc_gate_entry = got.rjc_gate_entry
+			if use_ticket and not got.rjc_gate_entry:
+				doc.rjc_weighbridge_ticket = got.rjc_weighbridge_ticket
+	if use_ticket and doc.rjc_weighbridge_ticket:
+		before = doc.get_doc_before_save()
+		ticket_new = not before or before.get("rjc_weighbridge_ticket") != doc.rjc_weighbridge_ticket
+		gate_new = bool(doc.rjc_gate_entry) and (not before or before.get("rjc_gate_entry") != doc.rjc_gate_entry)
+		if not doc.rjc_gate_entry or (ticket_new and not gate_new):
+			# the ticket number was entered: its gate entry follows, if it has one
+			doc.rjc_gate_entry = frappe.db.get_value("Gate Entry", {"weighbridge_ticket": doc.rjc_weighbridge_ticket, "status": ["!=", "Cancelled"]})
+	movement = "Inward" if doc.doctype in INWARD_DOCS else "Outward"
 	if not doc.rjc_gate_entry:
+		ticket = doc.rjc_weighbridge_ticket if use_ticket else None
 		_clear_gate_fields(doc)
+		if not ticket:
+			return
+		t = frappe.db.get_value(TICKET, ticket, ["name", "status", "direction", "vehicle_no", "gross_weight", "tare_weight", "net_weight"], as_dict=True)
+		if not t:
+			frappe.throw(_("Weighbridge Ticket {0} not found").format(ticket))
+		if t.status == "Cancelled":
+			frappe.throw(_("Weighbridge Ticket {0} is cancelled").format(t.name))
+		if t.direction in ("Inward", "Outward") and t.direction != movement:
+			frappe.throw(_("Weighbridge Ticket {0} is an {1} vehicle").format(t.name, _(t.direction)))
+		doc.rjc_weighbridge_ticket = t.name
+		_ticket_fields(doc, t)
+		_ticket_free(doc)
+		if movement == "Inward" and doc.rjc_quality_result == "Rejected":
+			frappe.throw(_("The load on Weighbridge Ticket {0} was rejected by the lab ({1}); it cannot be received or billed").format(t.name, doc.rjc_quality_check))
 		return
 	ge = frappe.get_doc("Gate Entry", doc.rjc_gate_entry)
-	movement = "Inward" if doc.doctype in INWARD_DOCS else "Outward"
 	if ge.entry_type != movement:
 		frappe.throw(_("Gate Entry {0} is an {1} vehicle").format(ge.name, _(ge.entry_type)))
 	if ge.status == "Cancelled":
@@ -571,12 +646,35 @@ def on_document_validate(doc, method=None):
 	if other and other != doc.name and frappe.db.get_value(doc.doctype, other, "docstatus") == 1:
 		frappe.throw(_("Gate Entry {0} is already on {1} {2}").format(ge.name, _(doc.doctype), other))
 	_gate_fields(doc, ge)
+	if use_ticket:
+		_ticket_free(doc)
 	if movement == "Inward" and ge.quality_result == "Rejected":
 		frappe.throw(_("The load on Gate Entry {0} was rejected by the lab ({1}); it cannot be received or billed").format(ge.name, ge.quality_check))
 
 
+def on_document_update(doc, method=None):
+	"""The weighbridge ticket shows the receipt or bill it is on, also while that is still a draft."""
+	if not doc.meta.has_field("rjc_weighbridge_ticket"):
+		return
+	before = doc.get_doc_before_save()
+	old = before.get("rjc_weighbridge_ticket") if before else None
+	for ticket in {old, doc.get("rjc_weighbridge_ticket")} - {None, ""}:
+		restamp_ticket(ticket)
+
+
+def on_document_delete(doc, method=None):
+	if doc.meta.has_field("rjc_weighbridge_ticket") and doc.get("rjc_weighbridge_ticket"):
+		restamp_ticket(doc.rjc_weighbridge_ticket)
+
+
 def on_document_submit(doc, method=None):
-	if not doc.get("rjc_gate_entry") or doc.get("is_return"):
+	if doc.get("is_return"):
+		return
+	if not doc.get("rjc_gate_entry"):
+		if doc.get("rjc_weighbridge_ticket"):
+			if not flt(doc.get("rjc_net_weight")):
+				frappe.throw(_("Weighbridge Ticket {0} is not complete yet (gross and tare)").format(doc.rjc_weighbridge_ticket))
+			restamp_ticket(doc.rjc_weighbridge_ticket)
 		return
 	ge = frappe.get_doc("Gate Entry", doc.rjc_gate_entry)
 	if cint(ge.weighment_required) and not flt(ge.net_weight):
@@ -589,6 +687,8 @@ def on_document_submit(doc, method=None):
 
 def on_document_cancel(doc, method=None):
 	if not doc.get("rjc_gate_entry") or not frappe.db.exists("Gate Entry", doc.rjc_gate_entry):
+		if doc.get("rjc_weighbridge_ticket"):
+			restamp_ticket(doc.rjc_weighbridge_ticket)
 		return
 	field = LINK_FIELD[doc.doctype]
 	ge = frappe.db.get_value("Gate Entry", doc.rjc_gate_entry, [field, "weighbridge_ticket"], as_dict=True)
@@ -618,9 +718,10 @@ def gate_entry_query(doctype, txt, searchfield, start, page_len, filters):
 
 
 @frappe.whitelist()
-def gate_details(gate_entry):
+def gate_details(gate_entry, checked=False):
 	"""What a receipt or bill shows when its gate entry is chosen."""
-	frappe.has_permission("Gate Entry", "read", throw=True)
+	if checked is not True:
+		frappe.has_permission("Gate Entry", "read", throw=True)
 	ge = frappe.get_doc("Gate Entry", gate_entry)
 	weighed = bool(flt(ge.net_weight))
 	return {"rjc_weighbridge_ticket": ge.weighbridge_ticket if weighed else None, "rjc_vehicle_no": ge.vehicle_no,
@@ -628,6 +729,47 @@ def gate_details(gate_entry):
 		"rjc_quality_check": ge.quality_check, "rjc_quality_result": ge.quality_result, "rjc_deduction_pct": flt(ge.deduction_pct),
 		"challan_no": ge.challan_no, "challan_date": ge.challan_date, "supplier": ge.supplier, "customer": ge.customer,
 		"accepted_qty_mt": flt(ge.accepted_qty_mt), "item_code": ge.item_code}
+
+
+@frappe.whitelist()
+def ticket_details(ticket, doctype):
+	"""What a receipt, bill, delivery note or invoice shows when the weighbridge ticket number is entered."""
+	if doctype not in LINK_FIELD:
+		return {}
+	frappe.has_permission(doctype, "read", throw=True)
+	ge = frappe.db.get_value("Gate Entry", {"weighbridge_ticket": ticket, "status": ["!=", "Cancelled"]})
+	if ge:
+		out = gate_details(ge, checked=True)
+		out.update({"rjc_gate_entry": ge, "rjc_weighbridge_ticket": ticket})
+		return out
+	t = frappe.db.get_value(TICKET, ticket, ["name", "status", "direction", "vehicle_no", "gross_weight", "tare_weight", "net_weight"], as_dict=True)
+	if not t:
+		return {}
+	d = frappe._dict(doctype=doctype)
+	_ticket_fields(d, t)
+	d.pop("doctype")
+	d.update({"rjc_gate_entry": None, "rjc_weighbridge_ticket": t.name, "status": t.status, "direction": t.direction})
+	return d
+
+
+@frappe.whitelist()
+@frappe.validate_and_sanitize_search_inputs
+def document_ticket_query(doctype, txt, searchfield, start, page_len, filters):
+	"""Weighbridge tickets that can go on this receipt, bill, delivery note or invoice: right direction, not used on another one."""
+	filters = frappe._dict(filters or {})
+	dt = filters.get("doctype")
+	if dt not in LINK_FIELD or not frappe.has_permission(dt, "read"):
+		return []
+	return frappe.db.sql(
+		"""select t.name, t.vehicle_no, concat(date_format(t.ticket_date, '%%d-%%m-%%Y %%H:%%i'), ', ', t.status, ', net ', round(t.net_weight), ' kg'),
+			ifnull(t.material_name, ''), ifnull(t.supplier_name, '')
+		from `tabWeighbridge Ticket` t
+		where t.status != 'Cancelled' and ifnull(t.direction, '') != %(wrong)s
+			and (t.name like %(txt)s or t.vehicle_no like %(txt)s or t.supplier_name like %(txt)s or t.material_name like %(txt)s)
+			and not exists (select 1 from `tab{0}` d where d.rjc_weighbridge_ticket = t.name and d.docstatus = 1 and d.name != %(me)s)
+		order by t.ticket_date desc limit %(start)s, %(page_len)s""".format(dt),
+		{"txt": "%" + (txt or "") + "%", "wrong": "Outward" if dt in INWARD_DOCS else "Inward", "me": filters.get("name") or "",
+			"start": cint(start), "page_len": cint(page_len) or 20})
 
 
 def _ready_inward(gate_entry, target):
