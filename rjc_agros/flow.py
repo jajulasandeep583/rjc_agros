@@ -238,6 +238,11 @@ def ticket_on_trash(doc, method=None):
 			refresh_gate_entry(ge)
 		for qc in frappe.get_all("Inward Quality Check", {"weighbridge_ticket": doc.name}, pluck="name"):
 			frappe.db.set_value("Inward Quality Check", qc, "weighbridge_ticket", None, update_modified=False)
+		# receipts and bills keep the vehicle and weights they took from the ticket, only the link to it goes
+		for dt in LINK_FIELD:
+			if frappe.get_meta(dt).has_field("rjc_weighbridge_ticket"):
+				for name in frappe.get_all(dt, {"rjc_weighbridge_ticket": doc.name}, pluck="name"):
+					frappe.db.set_value(dt, name, "rjc_weighbridge_ticket", None, update_modified=False)
 	except Exception:
 		frappe.log_error(title="RJC gate flow: weighbridge ticket {0} could not be released on delete".format(doc.name))
 
