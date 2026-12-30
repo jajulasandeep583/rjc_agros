@@ -27,6 +27,8 @@ _gate = {
 	"on_cancel": "rjc_agros.flow.on_document_cancel",
 	"on_update": "rjc_agros.flow.on_document_update",
 	"after_delete": "rjc_agros.flow.on_document_delete",
+	"before_update_after_submit": "rjc_agros.flow.before_document_update_after_submit",
+	"on_update_after_submit": "rjc_agros.flow.on_document_update_after_submit",
 }
 doc_events = {
 	"Purchase Receipt": dict(_gate),

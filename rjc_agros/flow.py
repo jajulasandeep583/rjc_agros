@@ -697,6 +697,30 @@ def on_document_submit(doc, method=None):
 	stamp_ticket(ge.weighbridge_ticket, ge.name)
 
 
+def before_document_update_after_submit(doc, method=None):
+	"""The weighbridge ticket can be entered on a receipt or bill that is already submitted (older ones):
+	the same checks run and the same vehicle, weights and quality result are filled."""
+	if doc.meta.has_field("rjc_gate_entry"):
+		on_document_validate(doc)
+
+
+def on_document_update_after_submit(doc, method=None):
+	if not doc.meta.has_field("rjc_gate_entry") or doc.get("is_return"):
+		return
+	before = doc.get_doc_before_save()
+	old_gate = before.get("rjc_gate_entry") if before else None
+	old_ticket = before.get("rjc_weighbridge_ticket") if before else None
+	if old_gate and old_gate != doc.get("rjc_gate_entry") and frappe.db.exists("Gate Entry", old_gate):
+		# the earlier gate entry lets go of this document
+		field = LINK_FIELD[doc.doctype]
+		if frappe.db.get_value("Gate Entry", old_gate, field) == doc.name:
+			frappe.db.set_value("Gate Entry", old_gate, field, None, update_modified=False)
+	if doc.get("rjc_gate_entry") != old_gate or doc.get("rjc_weighbridge_ticket") != old_ticket:
+		on_document_submit(doc)
+	for ticket in {old_ticket, doc.get("rjc_weighbridge_ticket")} - {None, ""}:
+		restamp_ticket(ticket)
+
+
 def on_document_cancel(doc, method=None):
 	if not doc.get("rjc_gate_entry") or not frappe.db.exists("Gate Entry", doc.rjc_gate_entry):
 		if doc.get("rjc_weighbridge_ticket"):

@@ -63,6 +63,10 @@ def _gate_section(after, quality):
 		]
 	for r in rows:
 		r["module"] = MODULE
+		# the ticket can also be entered on a receipt or bill that is already submitted (older documents);
+		# the fields that follow from it must then be allowed to change as well
+		if r["fieldtype"] not in ("Section Break", "Column Break"):
+			r["allow_on_submit"] = 1
 	return rows
 
 
