@@ -185,6 +185,13 @@ def stamp_ticket(ticket, gate_entry):
 			if not vals[field] and field in TICKET_DOC_FIELD:
 				# a receipt or bill on which the ticket number was entered directly
 				vals[field] = ticket_doc(ticket, TICKET_DOC_FIELD[field])
+	if not ge:
+		# a quality check made straight from the ticket stays on it
+		q = frappe.db.get_value("Inward Quality Check", {"weighbridge_ticket": ticket, "gate_entry": ["is", "not set"]}, ["name", "result"], as_dict=True)
+		if q:
+			for field, value in (("rjc_quality_check", q.name), ("rjc_quality_result", q.result)):
+				if meta.has_field(field):
+					vals[field] = value
 	if ge:
 		cur = frappe.db.get_value(TICKET, ticket, ["item_code", "party"], as_dict=True)
 		if meta.has_field("item_code") and ge.item_code and not cur.item_code:
